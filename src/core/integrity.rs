@@ -244,6 +244,16 @@ mod tests {
     }
 
     #[test]
+    fn calcula_sha1_conhecido() {
+        let mut h = Hasher::all();
+        h.update(b"abc");
+        assert_eq!(
+            h.finish().sha1.as_deref(),
+            Some("a9993e364706816aba3e25717850c26c9cd0d89d")
+        );
+    }
+
+    #[test]
     fn hasheia_em_pedacos_igual_a_uma_vez() {
         let mut inteiro = Hasher::all();
         inteiro.update(b"abc");

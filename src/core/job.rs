@@ -249,4 +249,11 @@ mod tests {
             safe_relative_path("a?b/arquivo.zip")
         );
     }
+
+    /// A etiqueta vai para o nome do arquivo em disco. Se o SHA-256 mudar, a
+    /// retomada recalcula outro caminho. Valor fixado com sha2 0.10.
+    #[test]
+    fn etiqueta_de_origem_e_estavel_entre_versoes_do_sha2() {
+        assert_eq!(tag_with_origin("a_b.zip", "a:b.zip"), "a_b~f3b22ab5.zip");
+    }
 }
