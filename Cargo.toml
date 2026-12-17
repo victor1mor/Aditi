@@ -24,7 +24,7 @@ futures = "0.3"
 # CLI Parsing
 clap = { version = "4", features = ["derive"] }
 
-base64 = "0.22"
+base64 = "0.23"
 rand = "0.9"
 # Integridade de conteudo. Toda a familia RustCrypto fica na linha 0.10
 # para compartilhar o mesmo `digest`; 0.11 traria um segundo trait no grafo.
