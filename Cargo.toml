@@ -14,6 +14,12 @@ exclude = ["/downloads", "/proxies.txt"]
 # Integração com Serviços de Nuvem
 # Fixo em 0.11.0: a 0.11.1 (patch) reescreveu ~37 mil linhas e embute SQLite com
 # RUSTSEC-2026-0459 (rusqlite bundled). O Aditi so usa link publico, AES e chaves.
+# Excecoes de seguranca, ambas por causa do megalib (ultima versao 0.11.1, parada desde 07/2026):
+# - RUSTSEC-2023-0071 (rsa 0.9): o conserto e a rsa 0.10.0, mas o megalib pede ^0.9.
+# - RUSTSEC-2026-0620 (curve25519-dalek 4.1): so o backend AVX-512, que na 4.1 exige
+#   compilador nightly; o Aditi compila em stable. O megalib pede ed25519/x25519-dalek ^2.
+# Os dois so servem ao login em conta MEGA; o Aditi so usa links publicos.
+# O megalib tambem mantem o proprio reqwest 0.12, rand 0.8 e sha2 0.10 no grafo.
 megalib = "=0.11.0"
 
 # Async & Networking
@@ -26,8 +32,8 @@ clap = { version = "4", features = ["derive"] }
 
 base64 = "0.23"
 rand = "0.10"
-# Integridade de conteudo. Toda a familia RustCrypto fica na linha 0.10
-# para compartilhar o mesmo `digest`; 0.11 traria um segundo trait no grafo.
+# Integridade de conteudo. Os tres hashes ficam juntos na linha 0.11 para
+# compartilhar o mesmo `digest`. O `megalib` traz a sua propria copia (0.10).
 sha2 = "0.11"
 sha1 = "0.11"
 md-5 = "0.11"
