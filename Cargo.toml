@@ -18,7 +18,7 @@ megalib = "=0.11.0"
 
 # Async & Networking
 tokio = { version = "1", features = ["full"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "socks", "rustls-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "form", "stream", "socks", "rustls"] }
 futures = "0.3"
 
 # CLI Parsing
