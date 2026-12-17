@@ -28,9 +28,9 @@ base64 = "0.23"
 rand = "0.10"
 # Integridade de conteudo. Toda a familia RustCrypto fica na linha 0.10
 # para compartilhar o mesmo `digest`; 0.11 traria um segundo trait no grafo.
-sha2 = "0.10"
-sha1 = "0.10"
-md-5 = "0.10"
+sha2 = "0.11"
+sha1 = "0.11"
+md-5 = "0.11"
 crc32c = "0.6"
 
 # Utils
