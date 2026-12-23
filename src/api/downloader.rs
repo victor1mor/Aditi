@@ -2,6 +2,7 @@ use crate::api::parser::FileInfo;
 use crate::core::events::{Event, EventSink};
 use crate::core::manifest::{save_job, JobManifest, JobState, SourceKind};
 use crate::providers::mega_mac::{self, MacCheck};
+use crate::providers::{http_client, HttpTimeouts};
 use crate::proxy::SmartProxyManager;
 use crate::transfer::chunks::{plan_chunks, DEFAULT_CHUNK_SIZE};
 use futures::stream::{self, StreamExt};
@@ -342,10 +343,7 @@ async fn download_and_save_chunk(
                     "Falha ao construir client com proxy {:?}. Tentando sem proxy.",
                     current_proxy
                 );
-                reqwest::Client::builder()
-                    .timeout(std::time::Duration::from_secs(30))
-                    .build()
-                    .unwrap_or_default()
+                http_client(HttpTimeouts::default()).unwrap_or_default()
             }
         };
 

@@ -10,9 +10,10 @@ use crate::core::events::{Event, EventSink};
 use crate::core::integrity::{Check, Hasher, Integrity};
 use crate::core::manifest::{JobManifest, SourceManifest};
 use reqwest::header::CONTENT_RANGE;
-use reqwest::{Response, StatusCode, Url};
+use reqwest::{Client, Response, StatusCode, Url};
 use std::io::Read;
 use std::path::Path;
+use std::time::Duration;
 
 #[derive(Clone, Debug, Default)]
 pub struct ProviderAuth {
@@ -47,6 +48,35 @@ impl ProviderAuth {
             dropbox_token: dropbox_token.or_else(|| std::env::var("ADITI_DROPBOX_TOKEN").ok()),
         }
     }
+}
+
+/// Limites de tempo do cliente HTTP. Nenhum deles limita o download inteiro.
+#[derive(Clone, Copy, Debug)]
+pub struct HttpTimeouts {
+    /// Tempo maximo para abrir a conexao.
+    pub connect: Duration,
+    /// Tempo maximo sem receber nenhum dado. Recomeca a cada leitura.
+    pub read: Duration,
+}
+
+impl Default for HttpTimeouts {
+    fn default() -> Self {
+        Self {
+            connect: Duration::from_secs(15),
+            read: Duration::from_secs(30),
+        }
+    }
+}
+
+/// Monta o cliente HTTP usado nos downloads.
+///
+/// Nao usar `ClientBuilder::timeout` aqui: na reqwest ele vale ate o fim do
+/// corpo da resposta e corta um arquivo grande que ainda esta chegando.
+pub fn http_client(timeouts: HttpTimeouts) -> reqwest::Result<Client> {
+    Client::builder()
+        .connect_timeout(timeouts.connect)
+        .read_timeout(timeouts.read)
+        .build()
 }
 
 #[derive(Clone, Debug)]

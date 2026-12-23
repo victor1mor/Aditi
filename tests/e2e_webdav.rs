@@ -17,6 +17,8 @@ struct Servidor {
     arquivos: HashMap<String, Vec<u8>>,
     pedidos: Mutex<Vec<String>>,
     cortar_primeiro: AtomicBool,
+    /// Manda o arquivo em pedaços, um por segundo.
+    gotejar: Option<usize>,
 }
 
 fn dados(tamanho: usize, semente: u8) -> Vec<u8> {
@@ -127,6 +129,15 @@ fn atender(servidor: &Servidor, mut stream: TcpStream) {
                 let _ = stream.flush();
                 return;
             }
+            if let Some(pedacos) = servidor.gotejar {
+                for pedaco in conteudo.chunks(conteudo.len().div_ceil(pedacos)) {
+                    if stream.write_all(pedaco).is_err() {
+                        return;
+                    }
+                    thread::sleep(Duration::from_secs(1));
+                }
+                return;
+            }
             let _ = stream.write_all(conteudo);
         }
     }
@@ -193,6 +204,7 @@ fn a2_pasta_webdav_corta_retoma_e_confere() {
         ]),
         pedidos: Mutex::new(Vec::new()),
         cortar_primeiro: AtomicBool::new(true),
+        gotejar: None,
     });
     let (base, parar) = subir(Arc::clone(&servidor));
     let dir = std::env::temp_dir().join(format!("aditi-a2-{}", std::process::id()));
@@ -283,4 +295,51 @@ fn a2_pasta_webdav_corta_retoma_e_confere() {
          segundo resume sem nenhum GET",
         a.len() / 2
     );
+}
+
+/// O binário de verdade, com os limites de verdade: 36 s de download, acima dos 30 s que
+/// antes cortavam o arquivo. Fica fora da rodada normal pela demora:
+/// `cargo test --locked --test e2e_webdav -- --ignored`.
+#[test]
+#[ignore = "leva cerca de 36 s"]
+fn download_de_mais_de_30_segundos_termina() {
+    let a = dados(360_000, 7);
+    let servidor = Arc::new(Servidor {
+        arquivos: HashMap::from([("/dav/pasta/a.bin".to_string(), a.clone())]),
+        pedidos: Mutex::new(Vec::new()),
+        cortar_primeiro: AtomicBool::new(false),
+        gotejar: Some(36),
+    });
+    let (base, parar) = subir(Arc::clone(&servidor));
+    let dir = std::env::temp_dir().join(format!("aditi-lento-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let url = format!("{base}/dav/pasta/");
+    let out = dir.join("out");
+    let out_txt = out.to_string_lossy().to_string();
+
+    let inicio = Instant::now();
+    let saida = aditi(
+        &dir,
+        &[
+            "start", "--job-id", "lento", "--url", &url, "--out", &out_txt,
+        ],
+    );
+    let demorou = inicio.elapsed();
+    parar.store(true, Ordering::SeqCst);
+    assert!(
+        saida.status.success(),
+        "falhou depois de {demorou:?}: {}",
+        String::from_utf8_lossy(&saida.stderr)
+    );
+    assert!(
+        demorou > Duration::from_secs(30),
+        "o teste perdeu o sentido"
+    );
+    let baixado = arquivos_em(&out)
+        .into_iter()
+        .find(|p| p.ends_with("a.bin"))
+        .expect("a.bin não foi baixado");
+    assert_eq!(std::fs::read(baixado).unwrap(), a);
+    let _ = std::fs::remove_dir_all(&dir);
 }

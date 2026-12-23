@@ -5,8 +5,8 @@ use crate::core::manifest::{
     save_job, FileRecord, JobManifest, JobState, SourceKind, SourceManifest,
 };
 use crate::providers::{
-    existing_target_is_complete, resume_response_matches, CloudProvider, DownloadOptions,
-    ProviderAuth,
+    existing_target_is_complete, http_client, resume_response_matches, CloudProvider,
+    DownloadOptions, HttpTimeouts, ProviderAuth,
 };
 use anyhow::Context;
 use futures::StreamExt;
@@ -1011,9 +1011,7 @@ fn part_path(target: &Path) -> PathBuf {
 }
 
 fn drive_client() -> anyhow::Result<Client> {
-    Ok(Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()?)
+    Ok(http_client(HttpTimeouts::default())?)
 }
 
 #[cfg(test)]

@@ -3,6 +3,14 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/en/1.0.0/); versões seguem
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Não publicado]
+
+### Corrigido
+
+- Arquivo que demorava mais de 30 segundos para baixar era cortado no Google Drive, OneDrive, Dropbox, Google
+  Fotos e WebDAV, e no MEGA quando o proxy não podia ser usado. Agora o limite é de 15 segundos para conectar e
+  de 30 segundos sem receber nenhum dado; o download inteiro não tem limite de tempo.
+
 ## [0.1.0] - 2026-11-18
 
 Primeira versão publicada.

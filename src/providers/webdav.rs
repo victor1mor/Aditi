@@ -5,8 +5,8 @@ use crate::core::manifest::{
     save_job, FileRecord, JobManifest, JobState, SourceKind, SourceManifest,
 };
 use crate::providers::{
-    existing_target_is_complete, resume_response_matches, CloudProvider, DownloadOptions,
-    ProviderAuth,
+    existing_target_is_complete, http_client, resume_response_matches, CloudProvider,
+    DownloadOptions, HttpTimeouts, ProviderAuth,
 };
 use futures::StreamExt;
 use reqwest::header::RANGE;
@@ -59,9 +59,7 @@ impl CloudProvider for WebDavProvider {
     }
 
     async fn probe(&self, url: &str, auth: &ProviderAuth) -> anyhow::Result<SourceManifest> {
-        let client = Client::builder()
-            .timeout(std::time::Duration::from_secs(30))
-            .build()?;
+        let client = http_client(HttpTimeouts::default())?;
         let root = Url::parse(url)?;
         let entries = propfind(&client, auth, &root, "1", &root).await?;
         let self_entry = entries
@@ -116,9 +114,7 @@ impl CloudProvider for WebDavProvider {
         auth: &ProviderAuth,
         options: &DownloadOptions,
     ) -> anyhow::Result<()> {
-        let client = Client::builder()
-            .timeout(std::time::Duration::from_secs(30))
-            .build()?;
+        let client = http_client(HttpTimeouts::default())?;
         let events = EventSink::new(options.json_events);
         events.emit(Event::Started {
             job_id: manifest.job_id.clone(),
@@ -546,6 +542,101 @@ fn percent_decode(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
+    use std::net::TcpListener;
+    use std::time::{Duration, Instant};
+
+    const LIMITE_PARADO: Duration = Duration::from_secs(1);
+    const PEDACO: usize = 1000;
+
+    /// Servidor local de um pedido so. Promete `prometidos` pedacos, manda
+    /// `enviados`, um a cada `intervalo`, e depois segura a conexao aberta.
+    fn servidor_lento(prometidos: usize, enviados: usize, intervalo: Duration) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.bin", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut pedido = [0u8; 4096];
+            let _ = stream.read(&mut pedido);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
+                prometidos * PEDACO
+            );
+            for _ in 0..enviados {
+                if stream.write_all(&[7u8; PEDACO]).is_err() {
+                    return;
+                }
+                std::thread::sleep(intervalo);
+            }
+            // So volta quando o cliente fecha: nunca e o servidor que corta.
+            while matches!(stream.read(&mut pedido), Ok(lidos) if lidos > 0) {}
+        });
+        url
+    }
+
+    /// Baixa pelo caminho real do WebDAV, com limites curtos. Devolve o
+    /// resultado, o destino e quanto demorou.
+    async fn baixar(
+        rotulo: &str,
+        url: &str,
+        pedacos: usize,
+    ) -> (anyhow::Result<()>, PathBuf, Duration) {
+        let dir = std::env::temp_dir().join(format!("aditi-tempo-{}-{rotulo}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let target = dir.join("a.bin");
+        let client = http_client(HttpTimeouts {
+            connect: Duration::from_secs(5),
+            read: LIMITE_PARADO,
+        })
+        .unwrap();
+        let events = EventSink::new(false);
+        let auth = ProviderAuth::default();
+        let download = WebDavDownload {
+            client: &client,
+            auth: &auth,
+            events: &events,
+            job_id: "job-1",
+            url,
+            target: &target,
+            event_path: "a.bin",
+            expected_size: (pedacos * PEDACO) as u64,
+            expected_integrity: None,
+        };
+        let inicio = Instant::now();
+        let resultado = tokio::time::timeout(Duration::from_secs(20), download.run())
+            .await
+            .expect("o download ficou preso: falta o limite de conexao parada");
+        (resultado, target, inicio.elapsed())
+    }
+
+    /// A regressao: o limite valia para o download inteiro e cortava arquivo
+    /// grande que ainda estava chegando.
+    #[tokio::test]
+    async fn slow_download_outlives_the_idle_limit() {
+        let url = servidor_lento(12, 12, Duration::from_millis(200));
+        let (resultado, target, demorou) = baixar("lento", &url, 12).await;
+        resultado.expect("cortou um download que ainda recebia dados");
+        assert!(demorou > LIMITE_PARADO, "o teste perdeu o sentido");
+        assert_eq!(std::fs::read(&target).unwrap(), vec![7u8; 12 * PEDACO]);
+        let _ = std::fs::remove_dir_all(target.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn stalled_download_fails_and_keeps_the_part_file() {
+        let url = servidor_lento(12, 3, Duration::ZERO);
+        let (resultado, target, _) = baixar("parado", &url, 12).await;
+        let erro = resultado.expect_err("servidor parado deveria dar erro");
+        let erro = erro.downcast_ref::<reqwest::Error>().expect("erro HTTP");
+        assert!(erro.is_timeout(), "erro inesperado: {erro:?}");
+        assert!(!target.exists(), "arquivo incompleto virou destino");
+        assert_eq!(
+            std::fs::metadata(part_path(&target)).unwrap().len(),
+            (3 * PEDACO) as u64,
+            "perdeu o que ja tinha chegado"
+        );
+        let _ = std::fs::remove_dir_all(target.parent().unwrap());
+    }
 
     #[test]
     fn parses_basic_propfind_response() {
